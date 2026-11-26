@@ -1,0 +1,106 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex, nofollow">
+  <title>Admin · Orders</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=DM+Serif+Display:ital@0;1&family=Manrope:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/styles.css">
+  <link rel="stylesheet" href="/admin.css">
+</head>
+<body class="admin">
+  <!-- Login -->
+  <main class="login" id="login" hidden>
+    <form id="loginForm" class="login-card">
+      <span class="brand-mark" aria-hidden="true"></span>
+      <h1>Admin</h1>
+      <p>Sign in to review and reconcile payments.</p>
+      <label class="field"><span>Password</span><input type="password" id="password" autocomplete="current-password" required></label>
+      <p class="error" id="loginError" hidden></p>
+      <button class="cta" type="submit">Sign in</button>
+    </form>
+  </main>
+
+  <!-- Dashboard -->
+  <div id="app" hidden>
+    <header class="top">
+      <div class="wrap-wide top-inner">
+        <span class="brand"><span class="brand-mark" aria-hidden="true"></span>Orders</span>
+        <div class="top-actions">
+          <a class="help-link" id="csvLink" href="/api/admin/orders.csv">Export CSV</a>
+          <button class="help-link" type="button" id="logout">Sign out</button>
+        </div>
+      </div>
+    </header>
+
+    <main class="wrap-wide">
+      <section class="stats">
+        <div class="stat attention"><span>Paid, not delivered</span><b id="sAwaiting">–</b></div>
+        <div class="stat"><span>Awaiting PIN</span><b id="sPending">–</b></div>
+        <div class="stat"><span>Paid today</span><b id="sPaidToday">–</b></div>
+        <div class="stat"><span>Revenue today</span><b id="sRevenue">–</b></div>
+      </section>
+
+      <section class="toolbar">
+        <div class="tabs" id="filters">
+          <button class="tab" data-status="paid" aria-selected="true">Needs delivery</button>
+          <button class="tab" data-status="pending">Pending</button>
+          <button class="tab" data-status="failed">Failed</button>
+          <button class="tab" data-status="delivered">Delivered</button>
+          <button class="tab" data-status="refunded">Refunded</button>
+          <button class="tab" data-status="">All</button>
+        </div>
+        <input class="search" id="search" type="search" placeholder="Search phone, ref or M-PESA code">
+      </section>
+
+      <section class="table-wrap">
+        <table class="orders">
+          <thead>
+            <tr>
+              <th>Time</th><th>Bundle</th><th>Amount</th><th>Paid by</th><th>Receive on</th>
+              <th>M-PESA</th><th>Status</th><th></th>
+            </tr>
+          </thead>
+          <tbody id="rows"></tbody>
+        </table>
+        <p class="empty" id="empty" hidden>Nothing here.</p>
+      </section>
+
+      <nav class="pager">
+        <button class="help-link" id="prev" type="button">Previous</button>
+        <span id="pageInfo"></span>
+        <button class="help-link" id="next" type="button">Next</button>
+      </nav>
+    </main>
+  </div>
+
+  <!-- Order detail -->
+  <dialog class="sheet" id="detail">
+    <div class="sheet-body">
+      <button class="close" type="button" data-close aria-label="Close">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M18 6 6 18M6 6l12 12"/></svg>
+      </button>
+      <p class="summary-label" id="dRef"></p>
+      <h2 class="d-title" id="dTitle"></h2>
+      <dl class="kv" id="dList"></dl>
+      <label class="field"><span>M-PESA code</span><input id="dReceipt" placeholder="e.g. SKL4ABC123"></label>
+      <label class="field"><span>Note</span><input id="dNote" placeholder="e.g. Delivered manually via *188#"></label>
+      <p class="error" id="dError" hidden></p>
+      <div class="d-actions">
+        <button class="cta" type="button" data-set="delivered">Mark delivered</button>
+        <button class="cta ghost" type="button" data-recheck>Re-check with PayHero</button>
+        <div class="d-row">
+          <button class="btn-soft" type="button" data-set="paid">Mark paid</button>
+          <button class="btn-soft" type="button" data-set="refunded">Refunded</button>
+          <button class="btn-soft" type="button" data-save>Save note</button>
+        </div>
+      </div>
+    </div>
+  </dialog>
+
+  <script src="/admin.js" defer></script>
+</body>
+</html>

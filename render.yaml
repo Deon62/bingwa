@@ -1,0 +1,31 @@
+services:
+  - type: web
+    name: bingwadata
+    runtime: node
+    plan: free
+    buildCommand: npm install
+    startCommand: npm start
+    healthCheckPath: /api/offers
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: DATABASE_URL
+        fromDatabase:
+          name: bingwadata-db
+          property: connectionString
+      - key: ADMIN_PASSWORD
+        sync: false
+      - key: ADMIN_PATH
+        sync: false
+      - key: SESSION_SECRET
+        generateValue: true
+      - key: CALLBACK_SECRET
+        generateValue: true
+      - key: PAYHERO_AUTH_TOKEN
+        sync: false
+      - key: PAYHERO_CHANNEL_ID
+        sync: false
+
+databases:
+  - name: bingwadata-db
+    plan: free
