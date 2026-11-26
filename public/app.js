@@ -267,8 +267,9 @@
       $('#footName').textContent = b.name;
       $('#footName2').textContent = b.name;
       document.title = `${b.shortName} · Bingwa Sokoni bundles`;
-      for (const id of ['#helpLink', '#footSupport', '#timeoutHelp', '#waFloat']) $(id).href = waLink(b.support);
+      for (const id of ['#helpLink', '#footSupport', '#timeoutHelp', '#waFloat', '#drawerCare']) $(id).href = waLink(b.support);
       $('#footSupport').textContent = prettyPhone(b.support);
+      $('#drawerCare').textContent = prettyPhone(b.support);
       if (b.till) { $('#drawerTill').textContent = b.till; $('#footTill').textContent = b.till; }
       render();
     })
