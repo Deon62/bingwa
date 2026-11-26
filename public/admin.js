@@ -1,4 +1,11 @@
 (() => {
+  const API = window.API_BASE || '';
+  // Admin auth uses a bearer token (cookies don't work between the Vercel UI and the Render API).
+  const TOKEN_KEY = 'bd_admin_token';
+  const authHeader = () => {
+    const t = localStorage.getItem(TOKEN_KEY);
+    return t ? { Authorization: `Bearer ${t}` } : {};
+  };
   const $ = (s, el = document) => el.querySelector(s);
   const $$ = (s, el = document) => [...el.querySelectorAll(s)];
   const st = { status: 'paid', q: '', page: 1, limit: 50, total: 0, rows: [], current: null };
@@ -11,13 +18,13 @@
   const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
   async function api(path, opts = {}) {
-    const res = await fetch(path, {
+    const res = await fetch(API + path, {
       ...opts,
-      headers: { 'Content-Type': 'application/json', ...(opts.headers || {}) },
+      headers: { 'Content-Type': 'application/json', ...authHeader(), ...(opts.headers || {}) },
       body: opts.body ? JSON.stringify(opts.body) : undefined,
     });
     const data = await res.json().catch(() => ({}));
-    if (res.status === 401 && !path.endsWith('/login')) { showLogin(); throw new Error('Signed out'); }
+    if (res.status === 401 && !path.endsWith('/login')) { localStorage.removeItem(TOKEN_KEY); showLogin(); throw new Error('Signed out'); }
     if (!res.ok) throw new Error(data.error || 'Request failed');
     return data;
   }
@@ -32,14 +39,26 @@
     const err = $('#loginError');
     err.hidden = true;
     try {
-      await api('/api/admin/login', { method: 'POST', body: { password: $('#password').value } });
+      const r = await api('/api/admin/login', { method: 'POST', body: { password: $('#password').value } });
+      if (r.token) localStorage.setItem(TOKEN_KEY, r.token);
       $('#password').value = '';
       showApp();
     } catch (ex) { err.textContent = ex.message; err.hidden = false; }
   });
 
+  $('#csvLink').addEventListener('click', async (e) => {
+    e.preventDefault();
+    const res = await fetch(`${API}/api/admin/orders.csv${st.status ? `?status=${st.status}` : ''}`, { headers: authHeader() });
+    if (!res.ok) return alertInline('Export failed');
+    const url = URL.createObjectURL(await res.blob());
+    const a = Object.assign(document.createElement('a'), { href: url, download: `orders-${Date.now()}.csv` });
+    document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  });
+
   $('#logout').addEventListener('click', async () => {
     await api('/api/admin/logout', { method: 'POST' }).catch(() => {});
+    localStorage.removeItem(TOKEN_KEY);
     showLogin();
   });
 
@@ -57,7 +76,7 @@
     $('#sPending').textContent = stats.pending;
     $('#sPaidToday').textContent = stats.paid_today;
     $('#sRevenue').textContent = fmtMoney(stats.revenue_today);
-    $('#csvLink').href = '/api/admin/orders.csv' + (st.status ? `?status=${st.status}` : '');
+
 
     st.rows = list.rows;
     st.total = list.total;

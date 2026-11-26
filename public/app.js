@@ -1,4 +1,5 @@
 (() => {
+  const API = window.API_BASE || '';
   const $ = (s, el = document) => el.querySelector(s);
   const $$ = (s, el = document) => [...el.querySelectorAll(s)];
 
@@ -177,7 +178,7 @@
     payBtn.disabled = true;
     payBtn.textContent = 'Sending prompt…';
     try {
-      const res = await fetch('/api/orders', {
+      const res = await fetch(`${API}/api/orders`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ offerId: state.offer.id, payPhone: pay, recipientPhone: to || undefined }),
@@ -213,7 +214,7 @@
 
   async function tick() {
     try {
-      const res = await fetch(`/api/orders/${state.ref}`, { cache: 'no-store' });
+      const res = await fetch(`${API}/api/orders/${state.ref}`, { cache: 'no-store' });
       const o = await res.json();
       if (o.status === 'paid' || o.status === 'delivered') {
         $('#okOffer').textContent = o.offer.split(' · ')[0];
@@ -259,7 +260,7 @@
   });
 
   // Offers are embedded in the HTML by the server, so the page renders with no extra request.
-  (window.__BOOT__ ? Promise.resolve(window.__BOOT__) : fetch('/api/offers').then((r) => r.json()))
+  (window.__BOOT__ ? Promise.resolve(window.__BOOT__) : fetch(`${API}/api/offers`).then((r) => r.json()))
     .then((data) => {
       state.data = data;
       const b = data.business;

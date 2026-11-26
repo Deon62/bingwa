@@ -40,6 +40,29 @@ const app = express();
 app.set('trust proxy', 1);
 app.disable('x-powered-by');
 app.use(express.json({ limit: '50kb' }));
+
+// CORS: the UI is hosted on Vercel and calls this API cross-origin.
+// CORS_ORIGINS = comma-separated list of allowed origins (defaults to the Vercel site).
+const CORS_ORIGINS = (env.CORS_ORIGINS || 'https://bingwa-iota.vercel.app')
+  .split(',').map((s) => s.trim().replace(/\/$/, '')).filter(Boolean);
+const corsAllowed = (origin) =>
+  CORS_ORIGINS.includes(origin) ||
+  /^https:\/\/bingwa[a-z0-9-]*\.vercel\.app$/.test(origin) || // Vercel preview deployments
+  (!IS_PROD && /^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/.test(origin));
+app.use('/api', (req, res, next) => {
+  const origin = req.headers.origin;
+  if (origin && corsAllowed(origin)) {
+    res.set({
+      'Access-Control-Allow-Origin': origin,
+      'Access-Control-Allow-Methods': 'GET, POST, OPTIONS',
+      'Access-Control-Allow-Headers': 'Content-Type, Authorization',
+      'Access-Control-Max-Age': '86400',
+      Vary: 'Origin',
+    });
+  }
+  if (req.method === 'OPTIONS') return res.status(204).end();
+  next();
+});
 app.use((req, res, next) => {
   res.set({
     'X-Content-Type-Options': 'nosniff',
@@ -271,8 +294,10 @@ function readCookie(req, name) {
   return match ? decodeURIComponent(match.slice(name.length + 1)) : null;
 }
 
+// Accepts the session from an Authorization: Bearer header (cross-origin UI) or the cookie (same-origin).
 function isAdmin(req) {
-  const raw = readCookie(req, 'bd_admin');
+  const bearer = (req.headers.authorization || '').match(/^Bearer\s+(\S+)$/i);
+  const raw = bearer ? bearer[1] : readCookie(req, 'bd_admin');
   if (!raw) return false;
   const [exp, sig] = raw.split('.');
   if (!exp || !sig || Number(exp) < Date.now()) return false;
@@ -295,9 +320,10 @@ app.post('/api/admin/login', (req, res) => {
   if (!crypto.timingSafeEqual(a, b)) return res.status(401).json({ error: 'Wrong password.' });
 
   const exp = String(Date.now() + 12 * 3600 * 1000);
+  const token = `${exp}.${sign(exp)}`;
   res.setHeader('Set-Cookie',
-    `bd_admin=${exp}.${sign(exp)}; Path=/; HttpOnly; SameSite=Strict; Max-Age=${12 * 3600}${IS_PROD ? '; Secure' : ''}`);
-  res.json({ ok: true });
+    `bd_admin=${token}; Path=/; HttpOnly; SameSite=Strict; Max-Age=${12 * 3600}${IS_PROD ? '; Secure' : ''}`);
+  res.json({ ok: true, token });
 });
 
 app.post('/api/admin/logout', (req, res) => {
