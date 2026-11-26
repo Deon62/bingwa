@@ -8,13 +8,33 @@ const payhero = require('./src/payhero');
 
 const env = process.env;
 const PORT = Number(env.PORT) || 3000;
-const PUBLIC_URL = (env.PUBLIC_URL || env.RENDER_EXTERNAL_URL || `http://localhost:${PORT}`).replace(/\/$/, '');
-const CALLBACK_SECRET = env.CALLBACK_SECRET || crypto.randomBytes(16).toString('hex');
+// Public base URL for PayHero callbacks. Explicit PUBLIC_URL wins; otherwise use the host's
+// own variables (Render / Vercel), and finally the incoming request's host.
+const CONFIGURED_URL = (
+  env.PUBLIC_URL ||
+  env.RENDER_EXTERNAL_URL ||
+  (env.VERCEL_PROJECT_PRODUCTION_URL && `https://${env.VERCEL_PROJECT_PRODUCTION_URL}`) ||
+  ''
+).replace(/\/$/, '');
+function publicUrl(req) {
+  if (CONFIGURED_URL) return CONFIGURED_URL;
+  if (req) return `${req.protocol}://${req.get('host')}`;
+  return `http://localhost:${PORT}`;
+}
+
+// Secrets must be identical on every server instance (serverless hosts run many).
+// If not set explicitly, derive them from stable secrets instead of random bytes.
+const STABLE_SEED = [env.PAYHERO_AUTH_TOKEN, env.PAYHERO_API_PASSWORD, env.ADMIN_PASSWORD, env.DATABASE_URL]
+  .filter(Boolean).join('|');
+const derive = (label, len) => (STABLE_SEED
+  ? crypto.createHash('sha256').update(`${label}:${STABLE_SEED}`).digest('hex').slice(0, len)
+  : crypto.randomBytes(len / 2).toString('hex'));
+const CALLBACK_SECRET = env.CALLBACK_SECRET || derive('callback', 32);
 const ADMIN_PATH = '/' + (env.ADMIN_PATH || 'admin').replace(/^\/+|\/+$/g, '');
 const IS_PROD = env.NODE_ENV === 'production';
 // In development, fall back to "admin" so the dashboard works before .env exists.
 const ADMIN_PASSWORD = env.ADMIN_PASSWORD || (IS_PROD ? '' : 'admin');
-const SESSION_SECRET = env.SESSION_SECRET || crypto.randomBytes(32).toString('hex');
+const SESSION_SECRET = env.SESSION_SECRET || derive('session', 64);
 
 const app = express();
 app.set('trust proxy', 1);
@@ -112,7 +132,32 @@ async function refreshFromProvider(order) {
   return applyResult(order, { state: r.state, receipt: r.receipt, resultDesc: r.resultDesc });
 }
 
-const wrap = (fn) => (req, res, next) => fn(req, res, next).catch(next);
+// Serverless hosts have no startup hook, so every handler waits for the DB to be ready.
+const ready = db.init().catch((err) => {
+  console.error('Database init failed:', err.message);
+  throw err;
+});
+const wrap = (fn) => (req, res, next) => ready.then(() => fn(req, res, next)).catch(next);
+
+// Config check (shows no secret values). Open /api/health to see what is missing.
+app.get('/api/health', (req, res) => {
+  const checks = {
+    payhero_credentials: Boolean(env.PAYHERO_AUTH_TOKEN || (env.PAYHERO_API_USERNAME && env.PAYHERO_API_PASSWORD)),
+    payhero_channel_id: Boolean(env.PAYHERO_CHANNEL_ID),
+    payhero_mock_mode: payhero.MOCK,
+    database: db.kind,
+    callback_secret_set: Boolean(env.CALLBACK_SECRET),
+    admin_password_set: Boolean(env.ADMIN_PASSWORD),
+    public_url: publicUrl(req),
+  };
+  const problems = [];
+  if (!checks.payhero_credentials) problems.push('Set PAYHERO_AUTH_TOKEN (or PAYHERO_API_USERNAME + PAYHERO_API_PASSWORD).');
+  if (!checks.payhero_channel_id) problems.push('Set PAYHERO_CHANNEL_ID.');
+  if (db.kind === 'memory') problems.push('Set DATABASE_URL: in-memory orders are lost between server instances.');
+  if (!checks.admin_password_set) problems.push('Set ADMIN_PASSWORD.');
+  if (/localhost/.test(checks.public_url)) problems.push('Set PUBLIC_URL to your live https URL.');
+  res.json({ ok: problems.length === 0, checks, problems });
+});
 
 // ---------- public API ----------
 
@@ -165,7 +210,7 @@ app.post('/api/orders', wrap(async (req, res) => {
       phone: payPhone,
       amount: offer.price,
       externalRef: order.ref,
-      callbackUrl: `${PUBLIC_URL}/api/payhero/callback/${CALLBACK_SECRET}`,
+      callbackUrl: `${publicUrl(req)}/api/payhero/callback/${CALLBACK_SECRET}`,
     });
     await db.update(order.ref, { provider_ref: providerRef, checkout_id: checkoutId });
   } catch (err) {
@@ -327,13 +372,15 @@ app.use((err, req, res, next) => {
   res.status(500).json({ error: 'Something went wrong. Please try again.' });
 });
 
-db.init().then(() => {
+module.exports = app;
+
+ready.then(() => {
   app.listen(PORT, () => {
-    console.log(`Listening on ${PUBLIC_URL} (db: ${db.kind}${payhero.MOCK ? ', PayHero MOCK mode' : ''})`);
-    console.log(`Admin: ${PUBLIC_URL}${ADMIN_PATH}`);
+    console.log(`Listening on ${publicUrl()} (db: ${db.kind}${payhero.MOCK ? ', PayHero MOCK mode' : ''})`);
+    console.log(`Admin: ${publicUrl()}${ADMIN_PATH}`);
     if (db.kind === 'memory') console.warn('No DATABASE_URL set: orders are kept in memory only.');
     if (!env.ADMIN_PASSWORD && !IS_PROD) console.warn('ADMIN_PASSWORD not set: dev admin password is "admin".');
     if (payhero.MOCK) console.warn('PayHero mock mode: no real M-PESA prompts are sent; orders auto-pay after ~8s.');
-    if (!env.CALLBACK_SECRET) console.warn('CALLBACK_SECRET not set: using a random one (changes on restart).');
+    if (!env.CALLBACK_SECRET) console.warn('CALLBACK_SECRET not set: using one derived from your other secrets.');
   });
 });
